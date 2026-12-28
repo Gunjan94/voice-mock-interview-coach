@@ -54,8 +54,9 @@ export function overallScore(b: ScoreBreakdown): number {
   return Math.round(parts.reduce((s, [v, w]) => s + v * w, 0) / totalWeight);
 }
 
-function labelFor(score: number, empty: boolean): Summary["label"] {
+function labelFor(score: number, empty: boolean, nonEnglish: boolean): Summary["label"] {
   if (empty) return "No answer";
+  if (nonEnglish) return "Not scored";
   if (score >= 85) return "Strong";
   if (score >= 70) return "Solid";
   if (score >= 50) return "Developing";
@@ -64,12 +65,13 @@ function labelFor(score: number, empty: boolean): Summary["label"] {
 
 export function summarizeAnalysis(a: Analysis): Summary {
   const empty = a.wordCount === 0;
+  const nonEnglish = a.nonEnglish === true && !empty;
   const breakdown = scoreBreakdown(a);
-  const overall = empty ? 0 : overallScore(breakdown);
-  const label = labelFor(overall, empty);
+  const overall = empty || nonEnglish ? 0 : overallScore(breakdown);
+  const label = labelFor(overall, empty, nonEnglish);
 
   const strengths: string[] = [];
-  if (!empty) {
+  if (!empty && !nonEnglish) {
     const detected = a.structure.components.filter((c) => c.detected).map((c) => c.label);
     if (a.structure.detectedCount === a.structure.total) {
       strengths.push(`All ${a.structure.total} structure parts detected: ${detected.join(", ")}.`);
@@ -86,7 +88,9 @@ export function summarizeAnalysis(a: Analysis): Summary {
 
   const headline = empty
     ? "No answer captured."
-    : `${label}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
+    : nonEnglish
+      ? "Feedback is English-only for now. Your answer was captured and can be saved."
+      : `${label}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
 
   return { overall, label, headline, breakdown, strengths };
 }

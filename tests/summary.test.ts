@@ -54,7 +54,12 @@ describe("summarizeAnalysis", () => {
   });
 
   it("suggests ownership and numbers improvements for we-heavy, number-free answers", () => {
-    const text = "We had a problem and we fixed it. " + "We talked to our team and we agreed on our plan. ".repeat(6);
+    const text =
+      "At my previous company our team had a problem with slow releases and we needed to fix it. " +
+      "We talked to our team about our options and we agreed on our plan. " +
+      "We split our work, we checked our tests, and we met our manager every week. " +
+      "We asked our partners for help and we shared our notes with our whole group. " +
+      "Our team kept going until we felt our process was fine.";
     const a = analyzeAnswer({ transcript: text, durationSeconds: 60, inputMode: "text", question: conflict });
     const ids = a.prompts.map((p) => p.id);
     expect(ids).toContain("ownership");
@@ -117,5 +122,41 @@ describe("session helpers and question bank", () => {
       expect(q.idealWords[0]).toBeLessThan(q.idealWords[1]);
     }
     expect(new Set(QUESTIONS.map((q) => q.difficulty))).toEqual(new Set(["easy", "medium", "hard"]));
+  });
+});
+
+describe("score honesty (F2, F3, F4)", () => {
+  const score = (transcript: string) => {
+    const a = analyzeAnswer({ transcript, durationSeconds: 60, inputMode: "text", question: conflict });
+    return summarizeAnalysis(a);
+  };
+
+  it("does not score an answer that negates every part as Solid", () => {
+    const s = score(
+      "My responsibility was not to fix it. I did not diagnose anything, I never rolled back, and I did not write a runbook. " +
+        "There was no result, nothing improved and we did not reduce anything.",
+    );
+    expect(s.overall).toBeLessThan(50);
+    expect(s.label).toBe("Needs work");
+  });
+
+  it("scores keyword soup low", () => {
+    const soup = "when i was at my previous job my goal was i built as a result we reduced 50% ".repeat(3);
+    expect(score(soup).overall).toBeLessThan(50);
+    expect(score("situation task action result ".repeat(40)).overall).toBeLessThan(50);
+  });
+
+  it("reports non-Latin text as English-only, not as an empty answer", () => {
+    const a = analyzeAnswer({
+      transcript: "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。",
+      durationSeconds: 30,
+      inputMode: "text",
+      question: conflict,
+    });
+    const s = summarizeAnalysis(a);
+    expect(a.wordCount).toBeGreaterThan(0);
+    expect(s.headline).toContain("Feedback is English-only for now");
+    expect(s.label).not.toBe("No answer");
+    expect(a.prompts.map((p) => p.id)).toEqual(["non-english"]);
   });
 });

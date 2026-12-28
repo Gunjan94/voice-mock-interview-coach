@@ -7,7 +7,7 @@ export const PRIVACY_NOTE =
   "Privacy: this app does not record or upload audio. If you use the microphone option, your browser's built-in speech recognition may send audio to the browser vendor's service to produce text; that is controlled by your browser, not by this app. Answers and history stay in this browser's local storage. No AI service is used.";
 
 export const METHOD_NOTE =
-  "Feedback comes from fixed, rule-based checks: keyword and phrase patterns for structure, a filler-word list, words per minute and word counts. It does not use an AI model and does not measure emotion, tone or confidence from audio.";
+  "Feedback comes from fixed, rule-based checks: keyword and phrase patterns for structure, a filler-word list, words per minute and word counts. It does not use an AI model and does not measure emotion, tone or confidence from audio. The score measures answer structure and phrasing, not whether the content is correct or good. A cue that follows a word such as \"not\" or \"never\" is ignored, but the rules cannot read meaning, and feedback is English-only.";
 
 export const EXPORT_SCHEMA = "voice-mock-interview-coach/v1";
 

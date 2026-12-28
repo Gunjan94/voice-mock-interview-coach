@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { detectDesign, detectStar } from "../src/lib/analysis";
+import { countWords, detectDesign, detectStar } from "../src/lib/analysis";
 import { SAMPLE_FIRST_TRANSCRIPT, SAMPLE_SECOND_TRANSCRIPT } from "../src/lib/sample";
 
 const keys = (r: ReturnType<typeof detectStar>) =>
@@ -74,5 +74,79 @@ describe("detectDesign", () => {
     expect(byKey.design).toBe(true);
     expect(byKey.scale).toBe(false);
     expect(byKey.tradeoffs).toBe(false);
+  });
+});
+
+describe("action detection (F1)", () => {
+  const action = (text: string) => detectStar(text).components.find((c) => c.key === "action")!;
+
+  it("detects a single first-person action verb", () => {
+    expect(action("I led a migration of the billing service.").detected).toBe(true);
+  });
+
+  it("lists every verb in a coordinated action sentence as evidence", () => {
+    const a = action("I diagnosed the leak, rolled back the release, wrote a runbook and built a canary check.");
+    expect(a.detected).toBe(true);
+    expect(a.evidence).toEqual(expect.arrayContaining(["i diagnosed", "rolled", "wrote", "built"]));
+  });
+});
+
+describe("negation (F2)", () => {
+  const NEGATED =
+    "My responsibility was not to fix it. I did not diagnose anything, I never rolled back, and I did not write a runbook. " +
+    "There was no result, nothing improved and we did not reduce anything.";
+
+  it("does not count cues that are negated", () => {
+    const r = detectStar(NEGATED);
+    expect(r.detectedCount).toBe(0);
+  });
+
+  it("does not count 'I didn't' or 'never' as actions", () => {
+    const r = detectStar("I did not lead the project. I never built anything. I didn't write a plan and it didn't improve.");
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(false);
+    expect(r.components.find((c) => c.key === "result")!.detected).toBe(false);
+  });
+
+  it("still counts the same cues without negation", () => {
+    const r = detectStar("My responsibility was to fix it. I diagnosed the leak and rolled back the release. As a result we reduced errors by 40%.");
+    expect(r.components.find((c) => c.key === "task")!.detected).toBe(true);
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(true);
+    expect(r.components.find((c) => c.key === "result")!.detected).toBe(true);
+  });
+
+  it("keeps a cue after a negation in an earlier clause", () => {
+    const r = detectStar("There was no time to plan, so I redesigned the pipeline.");
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(true);
+  });
+});
+
+describe("result cue and repetition (F3)", () => {
+  const result = (text: string) => detectStar(text).components.find((c) => c.key === "result")!;
+
+  it("does not treat the bare word 'result' as a Result", () => {
+    expect(result("situation task action result situation task action result").detected).toBe(false);
+    expect(result("The test result is attached.").detected).toBe(false);
+  });
+
+  it("accepts outcome phrasing", () => {
+    expect(result("As a result, we launched on time.").detected).toBe(true);
+    expect(result("We ended up cutting the cost.").detected).toBe(true);
+    expect(result("This led to fewer pages, which led to a calmer rota.").detected).toBe(true);
+  });
+
+  it("counts a repeated identical cue only once", () => {
+    const text = "we shipped. ".repeat(20) + "we shipped.";
+    expect(result(text).score).toBeLessThan(100);
+  });
+});
+
+describe("unicode word counting (F4)", () => {
+  it("counts accented words once each", () => {
+    expect(countWords("naïve café résumé")).toBe(3);
+  });
+
+  it("counts non-Latin text as words", () => {
+    expect(countWords("我之前在公司工作时遇到一个严重的问题，我的目标是解决它")).toBeGreaterThan(0);
+    expect(countWords("Привет мир")).toBe(2);
   });
 });

@@ -16,7 +16,7 @@ import type {
 /* Text helpers                                                               */
 /* -------------------------------------------------------------------------- */
 
-const WORD_RE = /[a-z0-9]+(?:['-][a-z0-9]+)*/gi;
+const WORD_RE = /[\p{L}\p{N}]+(?:['-][\p{L}\p{N}]+)*/gu;
 
 /** Lowercase and straighten curly quotes without changing string length. */
 export function foldText(text: string): string {
@@ -25,6 +25,14 @@ export function foldText(text: string): string {
 
 export function countWords(text: string): number {
   return foldText(text).match(WORD_RE)?.length ?? 0;
+}
+
+/** True when most letters are outside the Latin script. The cue rules only understand English. */
+export function isMostlyNonLatin(text: string): boolean {
+  const letters = text.match(/\p{L}/gu)?.length ?? 0;
+  if (letters === 0) return false;
+  const latin = text.match(/\p{Script=Latin}/gu)?.length ?? 0;
+  return latin / letters < 0.5;
 }
 
 /** Join a speech recognition result onto the running transcript. */
@@ -80,26 +88,67 @@ const IRREGULAR_ACTION_VERBS = new Set([
   "taught", "spoke", "found", "brought", "set", "did", "gave", "got", "put", "split", "cut", "shipped",
 ]);
 
+function isActionVerb(verb: string): boolean {
+  if (NON_ACTION_VERBS.has(verb)) return false;
+  return IRREGULAR_ACTION_VERBS.has(verb) || (verb.length > 4 && verb.endsWith("ed"));
+}
+
+/** "I built X" plus the verbs that follow in the same sentence: "I diagnosed X, rolled back Y and wrote Z". */
 function firstPersonActions(folded: string): Hit[] {
   const out: Hit[] = [];
   const re = /\bi (?:(?:also|then|first|quickly|immediately|personally|really|just|finally|next) )*([a-z]+)/g;
   for (const m of folded.matchAll(re)) {
-    const verb = m[1];
-    if (NON_ACTION_VERBS.has(verb)) continue;
-    const isAction = IRREGULAR_ACTION_VERBS.has(verb) || (verb.length > 4 && verb.endsWith("ed"));
-    if (isAction) out.push({ text: m[0], index: m.index ?? 0 });
+    if (!isActionVerb(m[1])) continue;
+    const index = m.index ?? 0;
+    out.push({ text: m[0], index });
+    const restStart = index + m[0].length;
+    const rest = folded.slice(restStart).split(/[.!?;\n]/, 1)[0];
+    for (const l of rest.matchAll(/(?:,|\band\b|\bthen\b) (?:(?:and|then) )*([a-z]+)\b/g)) {
+      if (isActionVerb(l[1])) out.push({ text: l[1], index: restStart + (l.index ?? 0) + l[0].length - l[1].length });
+    }
   }
   return out;
 }
 
-function evaluateComponent(folded: string, spec: ComponentSpec): StructureComponent {
+const NEGATOR = /^(?:not|never|no|nothing|without|nobody|none)$|n't$/;
+
+/** A cue is negated when a negator sits within three words before it (same clause) or directly after it. */
+function isNegated(folded: string, hit: Hit): boolean {
+  const clause = folded.slice(0, hit.index).split(/[.!?;,\n]/).pop() ?? "";
+  const before = clause.trim().split(/\s+/).slice(-3);
+  if (before.some((t) => NEGATOR.test(t))) return true;
+  const next = folded.slice(hit.index + hit.text.length).match(/^\s+(\S+)/)?.[1];
+  return next !== undefined && /^(?:not|never)$|n't$/.test(next);
+}
+
+/**
+ * 1 for ordinary text, falling to 0 when most word triples are repeats.
+ * Repeating the same cue phrases over and over must not read as structure.
+ */
+function distinctnessFactor(folded: string): number {
+  const words = folded.match(WORD_RE) ?? [];
+  const triples = words.length - 2;
+  if (triples < 12) return 1;
+  const seen = new Set<string>();
+  for (let i = 0; i < triples; i++) seen.add(`${words[i]} ${words[i + 1]} ${words[i + 2]}`);
+  return Math.min(1, Math.max(0, (seen.size / triples - 0.4) / 0.4));
+}
+
+function evaluateComponent(folded: string, spec: ComponentSpec, distinctness: number): StructureComponent {
   let sum = 0;
   const evidence: string[] = [];
   for (const cue of spec.cues) {
-    const hits = cue.find(folded);
+    // Identical phrases count once, so repeating one cue cannot add weight.
+    const seen = new Set<string>();
+    const hits = cue.find(folded).filter((h) => {
+      const phrase = h.text.replace(/\s+/g, " ").trim();
+      if (seen.has(phrase) || isNegated(folded, h)) return false;
+      seen.add(phrase);
+      return true;
+    });
     if (hits.length === 0) continue;
     const counted = Math.min(hits.length, cue.cap ?? 1);
-    sum += cue.weight * counted;
+    sum += cue.weight * counted * distinctness;
     for (const h of hits.slice(0, counted)) {
       const phrase = h.text.replace(/\s+/g, " ").trim();
       if (phrase && !evidence.includes(phrase) && evidence.length < 4) evidence.push(phrase);
@@ -117,7 +166,8 @@ function evaluateComponent(folded: string, spec: ComponentSpec): StructureCompon
 
 function evaluate(kind: StructureResult["kind"], text: string, specs: ComponentSpec[]): StructureResult {
   const folded = foldText(text);
-  const components = specs.map((s) => evaluateComponent(folded, s));
+  const distinctness = distinctnessFactor(folded);
+  const components = specs.map((s) => evaluateComponent(folded, s, distinctness));
   const detectedCount = components.filter((c) => c.detected).length;
   return { kind, components, detectedCount, total: components.length };
 }
@@ -163,7 +213,7 @@ const STAR_SPECS: ComponentSpec[] = [
     key: "action",
     label: "Action",
     cues: [
-      { find: firstPersonActions, weight: 0.5, cap: 4 },
+      { find: firstPersonActions, weight: 1, cap: 4 },
       {
         find: rx(/\bwe (?:then )?(?:implemented|built|created|decided|introduced|rolled out|migrated|launched|set up|designed|agreed)\b/),
         weight: 0.5,
@@ -177,7 +227,7 @@ const STAR_SPECS: ComponentSpec[] = [
     label: "Result",
     cues: [
       {
-        find: rx(/\b(?:as a )?result\b|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:led|resulted|meant|allowed|helped)\b/),
+        find: rx(/\bas a (?:direct )?result\b|\bresulted in\b|\bthe (?:end )?result (?:was|is)\b|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:led|resulted|meant|allowed|helped)\b/),
         weight: 1,
       },
       {
@@ -454,8 +504,19 @@ export function buildPrompts(input: {
   length: LengthResult;
   ownership: OwnershipResult;
   hasNumbers: boolean;
+  nonEnglish: boolean;
 }): ImprovementPrompt[] {
-  const { question, wordCount, structure, fillers, pace, length, ownership, hasNumbers } = input;
+  const { question, wordCount, structure, fillers, pace, length, ownership, hasNumbers, nonEnglish } = input;
+
+  if (nonEnglish) {
+    return [
+      {
+        id: "non-english",
+        severity: "high",
+        text: "Feedback is English-only for now. Your answer was captured and can be saved, but it was not scored.",
+      },
+    ];
+  }
 
   if (wordCount === 0) {
     return [
@@ -571,6 +632,7 @@ export function analyzeAnswer(input: AnalyzeInput): Analysis {
   const length = checkLength(wordCount, durationSeconds, question, inputMode);
   const ownership = countOwnership(transcript);
   const hasNumbers = /\d/.test(transcript);
+  const nonEnglish = isMostlyNonLatin(transcript);
   const prompts = buildPrompts({
     question,
     wordCount,
@@ -581,8 +643,9 @@ export function analyzeAnswer(input: AnalyzeInput): Analysis {
     length,
     ownership,
     hasNumbers,
+    nonEnglish,
   });
-  return { wordCount, durationSeconds, inputMode, structure, fillers, pace, length, ownership, hasNumbers, prompts };
+  return { wordCount, durationSeconds, inputMode, structure, fillers, pace, length, ownership, hasNumbers, nonEnglish, prompts };
 }
 
 /* -------------------------------------------------------------------------- */

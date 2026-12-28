@@ -48,7 +48,9 @@ An `Attempt` is plain JSON that already contains its analysis and summary, so sa
 
 All checks are deterministic: the same transcript, duration and mode always give the same result.
 
-- **Structure cues.** Each component (for example Result) has a list of weighted regular-expression cues. A component counts as detected when matched cue weight reaches 1. Weak cues (such as "my team") carry 0.5 and stop counting after a cap, so one repeated phrase cannot satisfy a component alone. Action cues are first-person past-tense verbs ("I built"), with a stop-list for non-actions ("I wanted", "I needed").
+- **Structure cues.** Each component (for example Result) has a list of weighted regular-expression cues. A component counts as detected when matched cue weight reaches 1. Weak cues (such as "my team") carry 0.5 and stop counting after a cap. Identical phrases count once. If most word triples in the answer are repeats, cue weight is scaled down towards zero, so repeating cue phrases does not read as structure. A single first-person past-tense verb ("I built") is enough for Action, and verbs coordinated after it in the same sentence ("I diagnosed X, rolled back Y and wrote Z") are listed as evidence. A stop-list excludes non-actions ("I wanted", "I needed"). Result needs outcome phrasing ("as a result", "ended up", "which led to"), not the bare word "result".
+- **Negation.** A cue is ignored when not, never, no, nothing, without or a word ending in n't sits within three words before it in the same clause, or directly after it.
+- **Non-English.** If most letters are outside the Latin script, the answer is not scored and the feedback says it is English-only. Words are counted with Unicode letters and digits.
 - **Fillers.** A word list (um, uh, er, hmm, you know, I mean, basically, literally, honestly, actually, obviously, or whatever, and stuff). "like", "kind of" and "sort of" count only in filler contexts: next to a comma, after "was", "so", "and" and similar, and not after determiners such as "this kind of".
 - **Pace.** Words divided by active timer minutes. Spoken answers are graded: under 90 very slow, 90-119 slow, 120-170 good, 171-200 fast, above 200 very fast. Typed answers report a number but are not graded. Under 20 seconds or 20 words a spoken answer is "too short to grade".
 - **Length.** Each question carries a suggested word range. Over-time is flagged at 1.5 times the target (spoken answers only).
@@ -73,37 +75,9 @@ History is stored under `vmic.history.v1` in `localStorage`, newest first, cappe
 ## Testing
 
 - `tests/*.test.ts`: unit tests for the pure logic in `src/lib`.
-- `e2e/app.spec.ts`: Playwright against the dev server in Chromium. The Web Speech API is removed from the page for the text-fallback tests. Two tests inject a stub `SpeechRecognition` to cover the voice path.
+- `e2e/app.spec.ts`: Playwright against the production build served by `vite preview`, in Chromium. The Web Speech API is removed from the page for the text-fallback tests. Four tests inject a stub `SpeechRecognition` to cover the voice path, the microphone default and releasing the microphone when the Practice tab is left.
 - CI (`.github/workflows/ci.yml`) runs type-check, unit tests, build and browser tests.
 
-## Optional future architecture: AWS Transcribe and Bedrock (not built, not deployed)
+## Not built: server-side transcription
 
-Nothing below exists in this repository. It is a sketch of one way to add server-side transcription and richer written feedback, with the trade-offs.
-
-```
-Browser ──(Cognito identity, short-lived credentials)──> S3 (audio, short-lived, SSE-KMS)
-   │                                                       │ object created
-   │                                                       v
-   │                                              Lambda: start job
-   │                                                       v
-   │                                              Amazon Transcribe (batch or streaming)
-   │                                                       │ transcript JSON
-   │                                                       v
-   │                                              Lambda: rule-based analysis (shared code from src/lib)
-   │                                                       │ optional
-   │                                                       v
-   │                                              Amazon Bedrock (written coaching on the transcript)
-   v                                                       │
- API Gateway + Lambda  <───────────── results in DynamoDB (per-user, TTL) ───┘
-```
-
-What it would add: transcripts that do not depend on the browser's recognizer, word-level timestamps (for real pause and pace measurement), and model-written coaching comments.
-
-What it would cost in this project's principles:
-
-- **Privacy.** Audio would leave the device and be stored, even briefly. This needs explicit consent, encryption, a short retention period (S3 lifecycle and DynamoDB TTL) and a deletion path. The current promise that the app never uploads audio would no longer hold.
-- **Determinism.** Model output varies between runs. The rule-based score should stay the source of truth, with the model text clearly labelled as generated and advisory.
-- **Cost and operations.** Transcribe is billed per audio second and Bedrock per token, so quotas, throttling and budget alarms would be needed.
-- **Scope.** Authentication, per-user storage, and prompt-injection handling for transcripts passed to a model.
-
-If built, the `src/lib` analysis code would be reused unchanged in the Lambda, since it has no DOM dependency.
+Speech-to-text comes only from the browser's Web Speech API. Server-side transcription or model-written feedback would send audio off the device and make scores non-deterministic, so it is out of scope.

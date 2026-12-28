@@ -2,7 +2,10 @@
   "name": "voice-mock-interview-coach",
   "private": true,
   "version": "0.1.0",
-  "description": "Voice-first mock interview practice with deterministic, rule-based feedback. Runs entirely in the browser.",
+  "description": "Mock interview practice with optional dictation and deterministic, rule-based STAR feedback. A static app with no backend.",
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT",
   "type": "module",
   "scripts": {

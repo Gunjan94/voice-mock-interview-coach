@@ -7,6 +7,19 @@ const ANSWER =
   "First, I built an automated pipeline and I wrote the rollback scripts, then I trained the team. " +
   "As a result, release time dropped by 60% and we shipped weekly. I learned to measure before changing anything.";
 
+/** The production build ships a strict meta CSP. Any violation or blocked resource fails the test. */
+let cspProblems: string[] = [];
+test.beforeEach(({ page }) => {
+  cspProblems = [];
+  page.on("console", (m) => {
+    if (/content security policy|refused to/i.test(m.text())) cspProblems.push(m.text());
+  });
+  page.on("pageerror", (e) => cspProblems.push(e.message));
+});
+test.afterEach(() => {
+  expect(cspProblems).toEqual([]);
+});
+
 /** The microphone is opt-in. The checkbox sits under a styled slider, so click its label text. */
 async function turnOnMic(page: Page) {
   await page.getByText("Use microphone (browser speech recognition)").click();
@@ -147,6 +160,16 @@ test.describe("text fallback", () => {
     await expect(page.getByTestId("feedback")).toContainText("Design structure");
     await expect(page.getByTestId("structure-requirements")).toContainText("detected");
     await expect(page.getByTestId("structure-tradeoffs")).toContainText("detected");
+  });
+
+  test("the built page carries a strict CSP and neutral wording", async ({ page }) => {
+    await page.goto("/");
+    const csp = await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute("content");
+    expect(csp).toContain("default-src 'none'");
+    expect(csp).toContain("connect-src 'self'");
+    expect(csp).not.toContain("unsafe-inline");
+    await expect(page).toHaveTitle("Booth — Mock interview coach");
+    await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /optional dictation/);
   });
 
   test("privacy page states that audio is not recorded or uploaded", async ({ page }) => {
@@ -303,8 +326,31 @@ test.describe("audit regressions", () => {
     await expect(page.getByTestId("headline")).toContainText("Feedback is English-only for now");
     await expect(page.getByTestId("prompts")).toContainText("English-only");
     await expect(page.getByTestId("feedback")).not.toContainText("No answer");
+    // Nothing numeric is shown for an answer that was not scored.
+    await expect(page.getByTestId("score-gauge")).toHaveCount(0);
+    await expect(page.getByTestId("structure-list")).toHaveCount(0);
+    await expect(page.getByTestId("stat-fillers")).toHaveCount(0);
     await page.getByRole("button", { name: "Save to history" }).click();
     await expect(page.getByRole("button", { name: "Saved to history ✓" })).toBeDisabled();
+  });
+
+  test("a saved 'Not scored' attempt is left out of comparisons and shows a dash in History", async ({ page }) => {
+    await removeSpeech(page);
+    await runTextSession(page, "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。");
+    await page.getByRole("button", { name: "Save to history" }).click();
+    await expect(page.getByTestId("history-count")).toHaveText("1");
+
+    await runTextSession(page);
+    await expect(page.getByTestId("overall-score")).toBeVisible();
+    await expect(page.getByTestId("comparison")).toHaveCount(0);
+    await expect(page.getByTestId("feedback")).not.toContainText("Improved by");
+    await page.getByRole("button", { name: "Save to history" }).click();
+
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: /History/ }).click();
+    const scores = page.locator("[data-testid=history-item] .attempt-score");
+    await expect(scores).toHaveCount(2);
+    await expect(scores.nth(1)).toHaveText("–");
+    await expect(page.getByTestId("history-item").nth(1).getByRole("checkbox")).toBeDisabled();
   });
 
   test("a failed storage write is reported instead of 'Saved'", async ({ page }) => {
@@ -321,6 +367,10 @@ test.describe("audit regressions", () => {
     );
     await expect(page.getByRole("button", { name: "Save to history" })).toBeEnabled();
     await expect(page.getByTestId("history-count")).toHaveCount(0);
+
+    // The error belongs to the Practice screen and goes away when you leave it.
+    await page.getByRole("navigation", { name: "Main" }).getByRole("button", { name: "History" }).click();
+    await expect(page.getByTestId("save-error")).toHaveCount(0);
   });
 
   test("'Practice again' asks before discarding an unsaved attempt", async ({ page }) => {

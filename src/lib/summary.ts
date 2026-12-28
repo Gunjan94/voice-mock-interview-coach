@@ -54,22 +54,33 @@ export function overallScore(b: ScoreBreakdown): number {
   return Math.round(parts.reduce((s, [v, w]) => s + v * w, 0) / totalWeight);
 }
 
-function labelFor(score: number, empty: boolean): Summary["label"] {
+/** Under this many words a high score only reflects phrasing, so the label is capped at "Developing". */
+export const SHORT_ANSWER_WORDS = 40;
+
+function labelFor(score: number, empty: boolean, nonEnglish: boolean, short: boolean): Summary["label"] {
   if (empty) return "No answer";
-  if (score >= 85) return "Strong";
-  if (score >= 70) return "Solid";
+  if (nonEnglish) return "Not scored";
+  if (score >= 85 && !short) return "Strong";
+  if (score >= 70 && !short) return "Solid";
   if (score >= 50) return "Developing";
   return "Needs work";
 }
 
+/** False for attempts without a score: no answer, or a non-English answer. They must not enter comparisons or trends. */
+export function isScored(attempt: Attempt): boolean {
+  return attempt.summary.label !== "No answer" && attempt.summary.label !== "Not scored";
+}
+
 export function summarizeAnalysis(a: Analysis): Summary {
   const empty = a.wordCount === 0;
+  const nonEnglish = a.nonEnglish === true && !empty;
   const breakdown = scoreBreakdown(a);
-  const overall = empty ? 0 : overallScore(breakdown);
-  const label = labelFor(overall, empty);
+  const overall = empty || nonEnglish ? 0 : overallScore(breakdown);
+  const short = a.wordCount < SHORT_ANSWER_WORDS;
+  const label = labelFor(overall, empty, nonEnglish, short);
 
   const strengths: string[] = [];
-  if (!empty) {
+  if (!empty && !nonEnglish) {
     const detected = a.structure.components.filter((c) => c.detected).map((c) => c.label);
     if (a.structure.detectedCount === a.structure.total) {
       strengths.push(`All ${a.structure.total} structure parts detected: ${detected.join(", ")}.`);
@@ -86,7 +97,9 @@ export function summarizeAnalysis(a: Analysis): Summary {
 
   const headline = empty
     ? "No answer captured."
-    : `${label}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
+    : nonEnglish
+      ? "Feedback is English-only for now. Your answer was captured and can be saved."
+      : `${label}${short ? " (phrasing only, answer is short)" : ""}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
 
   return { overall, label, headline, breakdown, strengths };
 }

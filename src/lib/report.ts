@@ -7,7 +7,7 @@ export const PRIVACY_NOTE =
   "Privacy: this app does not record or upload audio. If you use the microphone option, your browser's built-in speech recognition may send audio to the browser vendor's service to produce text; that is controlled by your browser, not by this app. Answers and history stay in this browser's local storage. No AI service is used.";
 
 export const METHOD_NOTE =
-  "Feedback comes from fixed, rule-based checks: keyword and phrase patterns for structure, a filler-word list, words per minute and word counts. It does not use an AI model and does not measure emotion, tone or confidence from audio.";
+  "Feedback comes from fixed, rule-based checks: keyword and phrase patterns for structure, a filler-word list, words per minute and word counts. It does not use an AI model and does not measure emotion, tone or confidence from audio. The score measures answer structure and phrasing, not whether the content is correct or good. A cue that follows a word such as \"not\" or \"never\" is ignored, but the rules cannot read meaning, and feedback is English-only.";
 
 export const EXPORT_SCHEMA = "voice-mock-interview-coach/v1";
 
@@ -118,8 +118,9 @@ export function buildHtmlReport(attempt: Attempt, options: { previous?: Attempt;
     .map(([phrase, n]) => `<tr><td>${escapeHtml(phrase)}</td><td>${n}</td></tr>`)
     .join("");
 
+  const notScored = s.label === "Not scored";
   let comparison = "";
-  if (options.previous) {
+  if (options.previous && !notScored) {
     const c = compareAttempts(options.previous, attempt);
     comparison = `<h2>Compared with previous attempt (${escapeHtml(options.previous.createdAt.slice(0, 10))})</h2>
 <div class="card"><p>${escapeHtml(c.verdict)}</p>
@@ -149,11 +150,14 @@ export function buildHtmlReport(attempt: Attempt, options: { previous?: Attempt;
 <p class="muted">${escapeHtml(attempt.category === "behavioral" ? "Behavioral" : "System design")} · ${escapeHtml(attempt.difficulty)} · attempted ${escapeHtml(attempt.createdAt)} · input: ${escapeHtml(attempt.inputMode)}</p>
 
 <div class="card hero">
-<div class="score">${s.overall}<small>/100</small></div>
+<div class="score">${notScored ? "–" : `${s.overall}<small>/100</small>`}</div>
 <div><strong>${escapeHtml(s.label)}</strong><br><span class="muted">${escapeHtml(s.headline)}</span></div>
 </div>
 
-<h2>Score breakdown</h2>
+${
+  notScored
+    ? ""
+    : `<h2>Score breakdown</h2>
 <div class="card">
 ${bar("Structure", s.breakdown.structure)}
 ${bar("Filler words", s.breakdown.fillers)}
@@ -163,7 +167,8 @@ ${bar("Pace", s.breakdown.pace)}
 
 <h2>${structureTitle}</h2>
 <div class="card">${structurePills}</div>
-
+`
+}
 <h2>Numbers</h2>
 <div class="grid">
 <div class="card stat"><span class="muted">Words</span><b>${a.wordCount}</b></div>

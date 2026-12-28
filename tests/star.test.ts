@@ -1,11 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { detectDesign, detectStar } from "../src/lib/analysis";
+import { countWords, detectDesign, detectStar } from "../src/lib/analysis";
 import { SAMPLE_FIRST_TRANSCRIPT, SAMPLE_SECOND_TRANSCRIPT } from "../src/lib/sample";
 
 const keys = (r: ReturnType<typeof detectStar>) =>
   Object.fromEntries(r.components.map((c) => [c.key, c.detected]));
 
 describe("detectStar", () => {
+  it("reads explicit STAR labels used when practising", () => {
+    const r = detectStar("Situation: outage at 2am. Task: restore service. I rolled back the release and wrote the postmortem. Result: back up in 9 minutes.");
+    expect(keys(r)).toEqual({ situation: true, task: true, action: true, result: true });
+  });
+
+  it("does not treat hyphenated words such as goal-oriented as a label", () => {
+    const r = detectStar("I am a goal-oriented, context-aware person with a strong background-check habit.");
+    expect(keys(r)).toEqual({ situation: false, task: false, action: false, result: false });
+  });
+
   it("detects all four parts in a well-structured answer", () => {
     const text =
       "At my previous company our team had a problem with slow releases. " +
@@ -74,5 +84,158 @@ describe("detectDesign", () => {
     expect(byKey.design).toBe(true);
     expect(byKey.scale).toBe(false);
     expect(byKey.tradeoffs).toBe(false);
+  });
+});
+
+describe("action detection (F1)", () => {
+  const action = (text: string) => detectStar(text).components.find((c) => c.key === "action")!;
+
+  it("detects a single first-person action verb", () => {
+    expect(action("I led a migration of the billing service.").detected).toBe(true);
+  });
+
+  it("lists every verb in a coordinated action sentence as evidence", () => {
+    const a = action("I diagnosed the leak, rolled back the release, wrote a runbook and built a canary check.");
+    expect(a.detected).toBe(true);
+    expect(a.evidence).toEqual(expect.arrayContaining(["i diagnosed", "rolled", "wrote", "built"]));
+  });
+});
+
+describe("negation (F2)", () => {
+  const NEGATED =
+    "My responsibility was not to fix it. I did not diagnose anything, I never rolled back, and I did not write a runbook. " +
+    "There was no result, nothing improved and we did not reduce anything.";
+
+  it("does not count cues that are negated", () => {
+    const r = detectStar(NEGATED);
+    expect(r.detectedCount).toBe(0);
+  });
+
+  it("does not count 'I didn't' or 'never' as actions", () => {
+    const r = detectStar("I did not lead the project. I never built anything. I didn't write a plan and it didn't improve.");
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(false);
+    expect(r.components.find((c) => c.key === "result")!.detected).toBe(false);
+  });
+
+  it("still counts the same cues without negation", () => {
+    const r = detectStar("My responsibility was to fix it. I diagnosed the leak and rolled back the release. As a result we reduced errors by 40%.");
+    expect(r.components.find((c) => c.key === "task")!.detected).toBe(true);
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(true);
+    expect(r.components.find((c) => c.key === "result")!.detected).toBe(true);
+  });
+
+  it("keeps a cue after a negation in an earlier clause", () => {
+    const r = detectStar("There was no time to plan, so I redesigned the pipeline.");
+    expect(r.components.find((c) => c.key === "action")!.detected).toBe(true);
+  });
+});
+
+describe("result cue and repetition (F3)", () => {
+  const result = (text: string) => detectStar(text).components.find((c) => c.key === "result")!;
+
+  it("does not treat the bare word 'result' as a Result", () => {
+    expect(result("situation task action result situation task action result").detected).toBe(false);
+    expect(result("The test result is attached.").detected).toBe(false);
+  });
+
+  it("accepts outcome phrasing", () => {
+    expect(result("As a result, we launched on time.").detected).toBe(true);
+    expect(result("We ended up cutting the cost.").detected).toBe(true);
+    expect(result("The result was fewer pages and a calmer rota.").detected).toBe(true);
+  });
+
+  it("counts a repeated identical cue only once", () => {
+    const text = "we shipped. ".repeat(20) + "we shipped.";
+    expect(result(text).score).toBeLessThan(100);
+  });
+});
+
+describe("unicode word counting (F4)", () => {
+  it("counts accented words once each", () => {
+    expect(countWords("naïve café résumé")).toBe(3);
+  });
+
+  it("counts non-Latin text as words", () => {
+    expect(countWords("我之前在公司工作时遇到一个严重的问题，我的目标是解决它")).toBeGreaterThan(0);
+    expect(countWords("Привет мир")).toBe(2);
+  });
+});
+
+describe("action verbs outside a fixed list (N1)", () => {
+  const action = (text: string) => detectStar(text).components.find((c) => c.key === "action")!;
+
+  it("detects used, rebuilt and rewrote in one sentence", () => {
+    const a = action("I used a remote cache, rebuilt the dependency graph and rewrote the slowest test suite.");
+    expect(a.detected).toBe(true);
+    expect(a.evidence).toEqual(expect.arrayContaining(["i used", "rebuilt", "rewrote"]));
+  });
+
+  it.each(["dug", "drew", "sold", "spent", "kept", "told", "saw", "fed", "won", "paid", "read", "stood", "bought", "grew"])(
+    "detects 'I %s'",
+    (verb) => {
+      expect(action(`I ${verb} it.`).detected).toBe(true);
+    },
+  );
+
+  it("detects a verb that is in no list", () => {
+    expect(action("I spun up a staging cluster.").detected).toBe(true);
+    expect(action("I dealt with the vendor.").detected).toBe(true);
+    expect(action("I swept the backlog.").detected).toBe(true);
+  });
+
+  it("still ignores auxiliaries, modals and states", () => {
+    expect(action("I was there. I am sure. I have a plan. I would help. I can try. I think so. I know it. I don't know.").detected).toBe(
+      false,
+    );
+  });
+});
+
+describe("negation does not hide first-person actions (N2)", () => {
+  const action = (text: string) => detectStar(text).components.find((c) => c.key === "action")!;
+
+  it.each([
+    "With no budget I built a prototype.",
+    "It wasn't easy so I led the effort.",
+    "There was no time so I rolled back the release.",
+    "Without any help I built the service.",
+    "I built not only the API but the UI.",
+    "I did not hesitate and I led the response.",
+    "I not only fixed the root cause but also wrote a postmortem.",
+    "I, together with two engineers, rolled back the release.",
+  ])("detects Action in: %s", (text) => {
+    expect(action(text).detected).toBe(true);
+  });
+
+  it.each([
+    "I did not diagnose anything.",
+    "I never rolled back.",
+    "I didn't write a plan.",
+    "I never built anything.",
+    "I built nothing and I led no one.",
+  ])(
+    "does not detect Action in: %s",
+    (text) => {
+      expect(action(text).detected).toBe(false);
+    },
+  );
+
+  it("still applies the look-back to non-action cues", () => {
+    const r = detectStar("There was no result and nothing improved.");
+    expect(r.components.find((c) => c.key === "result")!.detected).toBe(false);
+  });
+});
+
+describe("problem descriptions are not results (N3)", () => {
+  const result = (text: string) => detectStar(text).components.find((c) => c.key === "result")!;
+
+  it("does not count 'resulted in' or 'which led to' for a problem", () => {
+    expect(result("A missing index resulted in a slow checkout.").detected).toBe(false);
+    expect(result("The launch slipped, which led to missed revenue.").detected).toBe(false);
+  });
+
+  it("still counts explicit outcome phrasing", () => {
+    expect(result("As a result, the rota calmed down.").detected).toBe(true);
+    expect(result("The result was a calmer rota.").detected).toBe(true);
+    expect(result("We ended up with fewer pages.").detected).toBe(true);
   });
 });

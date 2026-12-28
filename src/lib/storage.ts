@@ -1,3 +1,4 @@
+import { isScored } from "./summary";
 import type { Attempt } from "./types";
 
 export const HISTORY_KEY = "vmic.history.v1";
@@ -72,16 +73,16 @@ export function removeAttempt(history: Attempt[], id: string): Attempt[] {
   return history.filter((a) => a.id !== id);
 }
 
-/** The most recent attempt on the same question that was created before the given one. */
+/** The most recent scored attempt on the same question that was created before the given one. */
 export function previousAttemptFor(history: Attempt[], attempt: Attempt): Attempt | undefined {
   return history
-    .filter((a) => a.questionId === attempt.questionId && a.id !== attempt.id && a.createdAt < attempt.createdAt)
+    .filter((a) => isScored(a) && a.questionId === attempt.questionId && a.id !== attempt.id && a.createdAt < attempt.createdAt)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 
-/** The most recent saved attempt on a question (used to compare a fresh, unsaved attempt). */
+/** The most recent scored, saved attempt on a question (used to compare a fresh, unsaved attempt). */
 export function latestAttemptFor(history: Attempt[], questionId: string): Attempt | undefined {
   return history
-    .filter((a) => a.questionId === questionId)
+    .filter((a) => isScored(a) && a.questionId === questionId)
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }

@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { analyzeAnswer } from "../src/lib/analysis";
 import { QUESTIONS, getQuestion } from "../src/lib/questions";
-import { makeSampleAttempts } from "../src/lib/sample";
+import { SAMPLE_SECOND_TRANSCRIPT, makeSampleAttempts } from "../src/lib/sample";
 import { createAttempt, resolveInputMode } from "../src/lib/session";
-import { compareAttempts, overallScore, scoreFillers, scoreLength, scorePace, summarizeAnalysis } from "../src/lib/summary";
+import { latestAttemptFor, previousAttemptFor } from "../src/lib/storage";
+import { compareAttempts, isScored, overallScore, scoreFillers, scoreLength, scorePace, summarizeAnalysis } from "../src/lib/summary";
 
 const conflict = getQuestion("b-conflict")!;
 
@@ -54,7 +55,12 @@ describe("summarizeAnalysis", () => {
   });
 
   it("suggests ownership and numbers improvements for we-heavy, number-free answers", () => {
-    const text = "We had a problem and we fixed it. " + "We talked to our team and we agreed on our plan. ".repeat(6);
+    const text =
+      "At my previous company our team had a problem with slow releases and we needed to fix it. " +
+      "We talked to our team about our options and we agreed on our plan. " +
+      "We split our work, we checked our tests, and we met our manager every week. " +
+      "We asked our partners for help and we shared our notes with our whole group. " +
+      "Our team kept going until we felt our process was fine.";
     const a = analyzeAnswer({ transcript: text, durationSeconds: 60, inputMode: "text", question: conflict });
     const ids = a.prompts.map((p) => p.id);
     expect(ids).toContain("ownership");
@@ -79,6 +85,56 @@ describe("summarizeAnalysis", () => {
     const run = () =>
       analyzeAnswer({ transcript: "I built a thing. It saved 20% time.", durationSeconds: 30, inputMode: "voice", question: conflict });
     expect(run()).toEqual(run());
+  });
+});
+
+describe("short answers (N4)", () => {
+  const SHORT =
+    "When I was at the beach my goal was sunscreen. I made lemonade. As a result 5 people drank it.";
+  const summary = (text: string) =>
+    summarizeAnalysis(analyzeAnswer({ transcript: text, durationSeconds: 60, inputMode: "text", question: conflict }));
+
+  it("caps the label at Developing and says 'phrasing only' under about 40 words", () => {
+    const s = summary(SHORT);
+    expect(s.overall).toBeGreaterThanOrEqual(70);
+    expect(s.label).toBe("Developing");
+    expect(s.headline).toContain("phrasing only");
+  });
+
+  it("leaves full-length answers alone", () => {
+    const s = summary(SAMPLE_SECOND_TRANSCRIPT);
+    expect(s.label).toMatch(/Solid|Strong/);
+    expect(s.headline).not.toContain("phrasing only");
+  });
+});
+
+describe("attempts that were not scored (N5)", () => {
+  const zh = createAttempt({
+    question: conflict,
+    transcript: "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。",
+    durationSeconds: 30,
+    inputMode: "text",
+    now: new Date("2026-02-01T09:00:00.000Z"),
+    id: "zh",
+  });
+  const en = createAttempt({
+    question: conflict,
+    transcript: SAMPLE_SECOND_TRANSCRIPT,
+    durationSeconds: 70,
+    inputMode: "text",
+    now: new Date("2026-02-02T09:00:00.000Z"),
+    id: "en",
+  });
+
+  it("flags them", () => {
+    expect(zh.summary.label).toBe("Not scored");
+    expect(isScored(zh)).toBe(false);
+    expect(isScored(en)).toBe(true);
+  });
+
+  it("are never the previous attempt used for comparison", () => {
+    expect(previousAttemptFor([en, zh], en)).toBeUndefined();
+    expect(latestAttemptFor([zh], conflict.id)).toBeUndefined();
   });
 });
 
@@ -117,5 +173,41 @@ describe("session helpers and question bank", () => {
       expect(q.idealWords[0]).toBeLessThan(q.idealWords[1]);
     }
     expect(new Set(QUESTIONS.map((q) => q.difficulty))).toEqual(new Set(["easy", "medium", "hard"]));
+  });
+});
+
+describe("score honesty (F2, F3, F4)", () => {
+  const score = (transcript: string) => {
+    const a = analyzeAnswer({ transcript, durationSeconds: 60, inputMode: "text", question: conflict });
+    return summarizeAnalysis(a);
+  };
+
+  it("does not score an answer that negates every part as Solid", () => {
+    const s = score(
+      "My responsibility was not to fix it. I did not diagnose anything, I never rolled back, and I did not write a runbook. " +
+        "There was no result, nothing improved and we did not reduce anything.",
+    );
+    expect(s.overall).toBeLessThan(50);
+    expect(s.label).toBe("Needs work");
+  });
+
+  it("scores keyword soup low", () => {
+    const soup = "when i was at my previous job my goal was i built as a result we reduced 50% ".repeat(3);
+    expect(score(soup).overall).toBeLessThan(50);
+    expect(score("situation task action result ".repeat(40)).overall).toBeLessThan(50);
+  });
+
+  it("reports non-Latin text as English-only, not as an empty answer", () => {
+    const a = analyzeAnswer({
+      transcript: "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。",
+      durationSeconds: 30,
+      inputMode: "text",
+      question: conflict,
+    });
+    const s = summarizeAnalysis(a);
+    expect(a.wordCount).toBeGreaterThan(0);
+    expect(s.headline).toContain("Feedback is English-only for now");
+    expect(s.label).not.toBe("No answer");
+    expect(a.prompts.map((p) => p.id)).toEqual(["non-english"]);
   });
 });

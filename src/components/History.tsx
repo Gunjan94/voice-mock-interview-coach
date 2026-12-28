@@ -4,7 +4,7 @@ import { CATEGORY_LABEL, formatSeconds } from "../lib/questions";
 import { buildJsonExport } from "../lib/report";
 import { makeSampleAttempts } from "../lib/sample";
 import { previousAttemptFor } from "../lib/storage";
-import { compareAttempts } from "../lib/summary";
+import { compareAttempts, isScored } from "../lib/summary";
 import type { Attempt } from "../lib/types";
 import { Feedback } from "./Feedback";
 
@@ -16,7 +16,7 @@ interface Props {
 }
 
 function Sparkline({ attempts }: { attempts: Attempt[] }) {
-  const ordered = [...attempts].reverse();
+  const ordered = attempts.filter(isScored).reverse();
   if (ordered.length < 2) return null;
   const w = 260;
   const h = 56;
@@ -193,11 +193,12 @@ export function History({ history, onAdd, onRemove, onClear }: Props) {
                     type="checkbox"
                     checked={selected.includes(a.id)}
                     onChange={() => toggle(a.id)}
+                    disabled={!isScored(a)}
                     aria-label={`Select attempt from ${a.createdAt.slice(0, 10)} for comparison`}
                   />
                 </label>
-                <div className="attempt-score" data-tone={a.summary.overall >= 70 ? "good" : a.summary.overall >= 50 ? "mid" : "low"}>
-                  {a.summary.overall}
+                <div className="attempt-score" data-tone={!isScored(a) ? "none" : a.summary.overall >= 70 ? "good" : a.summary.overall >= 50 ? "mid" : "low"}>
+                  {isScored(a) ? a.summary.overall : "–"}
                 </div>
                 <div className="attempt-main">
                   <p className="attempt-q">{a.questionPrompt}</p>

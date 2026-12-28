@@ -25,9 +25,16 @@ export default function App() {
   const [view, setView] = useState<View>("practice");
   const [history, setHistory] = useState<Attempt[]>(() => loadHistory());
 
+  const [saveError, setSaveError] = useState(false);
+
+  /** Update state only when the write reaches storage, so the screen never shows data that a reload would lose. */
   const commit = useCallback((next: Attempt[]) => {
-    setHistory(next);
-    saveHistory(next);
+    if (saveHistory(next)) {
+      setHistory(next);
+      setSaveError(false);
+    } else {
+      setSaveError(true);
+    }
   }, []);
 
   const handleSave = (attempt: Attempt) => commit(addAttempt(history, attempt));
@@ -40,7 +47,7 @@ export default function App() {
           <Logo />
           <div>
             <h1>Booth</h1>
-            <p>Voice mock interview coach</p>
+            <p>Mock interview coach</p>
           </div>
         </div>
         <nav aria-label="Main">
@@ -56,7 +63,10 @@ export default function App() {
               type="button"
               className={view === id ? "on" : ""}
               aria-current={view === id ? "page" : undefined}
-              onClick={() => setView(id)}
+              onClick={() => {
+                setView(id);
+                setSaveError(false);
+              }}
             >
               {label}
               {id === "history" && history.length > 0 && <span className="count" data-testid="history-count">{history.length}</span>}
@@ -66,8 +76,13 @@ export default function App() {
       </header>
 
       <main>
+        {saveError && (
+          <p className="notice" role="alert" data-testid="save-error">
+            Could not save (storage full or blocked). Download the JSON instead.
+          </p>
+        )}
         <div hidden={view !== "practice"}>
-          <Practice history={history} onSave={handleSave} />
+          <Practice history={history} onSave={handleSave} active={view === "practice"} />
         </div>
         {view === "history" && (
           <History
@@ -81,7 +96,7 @@ export default function App() {
       </main>
 
       <footer className="footer">
-        Rule-based feedback, no AI service. Audio is never recorded or uploaded by this app. Answers stay in this browser.
+        Rule-based feedback, no AI service. Audio is never recorded or uploaded by this app. Typed answers stay in this browser; if you turn on the mic, your browser's speech service handles the audio.
       </footer>
     </div>
   );

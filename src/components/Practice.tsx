@@ -21,6 +21,8 @@ type Phase = "idle" | "running" | "paused" | "finished";
 interface Props {
   history: Attempt[];
   onSave: (attempt: Attempt) => void;
+  /** False while another tab is shown. A running session is paused so the microphone is released. */
+  active: boolean;
 }
 
 function useStopwatch() {
@@ -60,7 +62,7 @@ function useStopwatch() {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export function Practice({ history, onSave }: Props) {
+export function Practice({ history, onSave, active }: Props) {
   const speechSupported = useMemo(() => isSpeechSupported(), []);
   const [category, setCategory] = useState<Category>("behavioral");
   const [difficulty, setDifficulty] = useState<Difficulty | "all">("all");
@@ -68,7 +70,7 @@ export function Practice({ history, onSave }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [transcript, setTranscript] = useState("");
   const [interim, setInterim] = useState("");
-  const [micOn, setMicOn] = useState(speechSupported);
+  const [micOn, setMicOn] = useState(false);
   const [listening, setListening] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [hintCount, setHintCount] = useState(0);
@@ -189,6 +191,11 @@ export function Practice({ history, onSave }: Props) {
     setTimeout(() => textareaRef.current?.focus(), 0);
   };
 
+  useEffect(() => {
+    if (!active && phase === "running") pause();
+    // Runs only when the view changes.
+  }, [active]);
+
   const finish = async () => {
     setFinishing(true);
     clock.pause();
@@ -230,7 +237,11 @@ export function Practice({ history, onSave }: Props) {
         previous={previousAttemptFor(history, attempt)}
         saved={history.some((h) => h.id === attempt.id)}
         onSave={() => onSave(attempt)}
-        onClose={resetSession}
+        onClose={() => {
+          const unsaved = !history.some((h) => h.id === attempt.id) && attempt.analysis.wordCount > 0;
+          if (unsaved && !window.confirm("This attempt is not saved. Practice again and discard it?")) return;
+          resetSession();
+        }}
         closeLabel="Practice again"
       />
     );
@@ -361,7 +372,7 @@ export function Practice({ history, onSave }: Props) {
           </label>
           <p className="support-note" data-testid="support-note">
             {speechSupported
-              ? "Speech recognition is available in this browser. Your browser may send audio to its vendor's speech service to produce text. This app does not record or upload audio. You can always type instead."
+              ? "Speech recognition is available in this browser and the microphone is off until you turn it on. If you do, your browser may send audio to its vendor's speech service to produce text. This app does not record or upload audio. You can always type instead."
               : "This browser does not support the Web Speech API (Firefox is one example), so voice input is off. Type your answer below; timing and feedback work the same."}
           </p>
           {notice && (

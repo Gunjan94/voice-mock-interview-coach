@@ -2,7 +2,7 @@ import { segmentTranscript } from "../lib/analysis";
 import { downloadText } from "../lib/download";
 import { CATEGORY_LABEL, formatSeconds } from "../lib/questions";
 import { buildHtmlReport, buildJsonExport, paceText, reportFileName } from "../lib/report";
-import { compareAttempts } from "../lib/summary";
+import { compareAttempts, isScored } from "../lib/summary";
 import type { Attempt } from "../lib/types";
 
 interface Props {
@@ -67,7 +67,8 @@ function Delta({ n, unit = "", goodWhen }: { n: number | null; unit?: string; go
 
 export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel }: Props) {
   const { analysis: a, summary: s } = attempt;
-  const comparison = previous ? compareAttempts(previous, attempt) : null;
+  const notScored = s.label === "Not scored";
+  const comparison = previous && isScored(attempt) ? compareAttempts(previous, attempt) : null;
   const segments = segmentTranscript(attempt.transcript);
   const fillerEntries = Object.entries(a.fillers.byPhrase).sort((x, y) => y[1] - x[1]);
   const extraWide = [comparison, Object.keys(a.fillers.byPhrase).length > 0].filter(Boolean).length === 1 ? " wide" : "";
@@ -83,6 +84,10 @@ export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel
           </p>
           <h2 id="feedback-title">Session feedback</h2>
           <p className="prompt-quote">{attempt.questionPrompt}</p>
+          <p className="muted small-text" data-testid="score-scope">
+            The score measures answer structure and phrasing (cue phrases, fillers, length, pace). It does not measure
+            whether the content is correct or good.
+          </p>
         </div>
         <div className="feedback-actions">
           {onSave && (
@@ -114,18 +119,26 @@ export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel
 
       <div className="feedback-grid">
         <div className="panel score-panel">
-          <ScoreGauge score={s.overall} label={s.label} />
-          <div className="score-copy">
+          {notScored ? (
             <p className="headline" data-testid="headline">
               {s.headline}
             </p>
-            <div className="meters">
-              <Meter label="Structure" value={s.breakdown.structure} />
-              <Meter label="Fillers" value={s.breakdown.fillers} />
-              <Meter label="Length" value={s.breakdown.length} />
-              <Meter label="Pace" value={s.breakdown.pace} />
-            </div>
-          </div>
+          ) : (
+            <>
+              <ScoreGauge score={s.overall} label={s.label} />
+              <div className="score-copy">
+                <p className="headline" data-testid="headline">
+                  {s.headline}
+                </p>
+                <div className="meters">
+                  <Meter label="Structure" value={s.breakdown.structure} />
+                  <Meter label="Fillers" value={s.breakdown.fillers} />
+                  <Meter label="Length" value={s.breakdown.length} />
+                  <Meter label="Pace" value={s.breakdown.pace} />
+                </div>
+              </div>
+            </>
+          )}
         </div>
 
         <div className="panel stats-panel">
@@ -146,27 +159,31 @@ export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel
             <b>{a.pace.basis === "typed" ? "n/a" : (a.pace.wpm ?? "n/a")}</b>
             <small>{a.pace.basis === "typed" ? "typed input is not graded" : paceText(a)}</small>
           </div>
-          <div className="stat">
-            <span>Filler words</span>
-            <b data-testid="stat-fillers">{a.fillers.total}</b>
-            <small>{a.fillers.per100Words} per 100 words</small>
-          </div>
+          {!notScored && (
+            <div className="stat">
+              <span>Filler words</span>
+              <b data-testid="stat-fillers">{a.fillers.total}</b>
+              <small>{a.fillers.per100Words} per 100 words</small>
+            </div>
+          )}
         </div>
 
-        <div className="panel">
-          <h3>{structureTitle}</h3>
-          <ul className="structure-list" data-testid="structure-list">
-            {a.structure.components.map((c) => (
-              <li key={c.key} className={c.detected ? "hit" : "miss"} data-testid={`structure-${c.key}`}>
-                <span className="dot" aria-hidden="true" />
-                <div>
-                  <b>{c.label}</b> <em>{c.detected ? "detected" : "not detected"}</em>
-                  {c.evidence.length > 0 && <p className="evidence">{c.evidence.map((e) => `"${e}"`).join(" · ")}</p>}
-                </div>
-              </li>
-            ))}
-          </ul>
-        </div>
+        {!notScored && (
+          <div className="panel">
+            <h3>{structureTitle}</h3>
+            <ul className="structure-list" data-testid="structure-list">
+              {a.structure.components.map((c) => (
+                <li key={c.key} className={c.detected ? "hit" : "miss"} data-testid={`structure-${c.key}`}>
+                  <span className="dot" aria-hidden="true" />
+                  <div>
+                    <b>{c.label}</b> <em>{c.detected ? "detected" : "not detected"}</em>
+                    {c.evidence.length > 0 && <p className="evidence">{c.evidence.map((e) => `"${e}"`).join(" · ")}</p>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="panel">
           <h3>What to improve</h3>
@@ -216,7 +233,7 @@ export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel
           </div>
         )}
 
-        {fillerEntries.length > 0 && (
+        {!notScored && fillerEntries.length > 0 && (
           <div className={`panel${extraWide}`}>
             <h3>Filler words</h3>
             <div className="chips">

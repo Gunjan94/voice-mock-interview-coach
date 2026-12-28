@@ -81,6 +81,8 @@ export interface Analysis {
   length: LengthResult;
   ownership: OwnershipResult;
   hasNumbers: boolean;
+  /** True when the answer is mostly non-Latin text. Absent in attempts saved before this check existed. */
+  nonEnglish?: boolean;
   prompts: ImprovementPrompt[];
 }
 
@@ -94,7 +96,7 @@ export interface ScoreBreakdown {
 
 export interface Summary {
   overall: number;
-  label: "No answer" | "Needs work" | "Developing" | "Solid" | "Strong";
+  label: "No answer" | "Not scored" | "Needs work" | "Developing" | "Solid" | "Strong";
   headline: string;
   breakdown: ScoreBreakdown;
   strengths: string[];

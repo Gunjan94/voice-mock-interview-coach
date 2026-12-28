@@ -10,7 +10,10 @@
 
 - STAR and design detection looks for wording. An answer can describe a result without any of the cue phrases and be marked "not detected". An answer can also use the cue phrases without saying anything useful and be marked "detected". Cue weights were tuned on a small set of example answers, not on real interview data.
 - English only. If most letters are outside the Latin script, the app says "Feedback is English-only for now", does not score the answer, and still lets you save it. Other Latin-script languages are scored with English rules and will do badly.
-- Negation is handled only by a simple rule: a cue is dropped when not, never, no, nothing, without or n't sits within three words before it in the same clause. Other ways of denying something ("far from", "hardly") still count, and a "no" near a real cue can drop it by mistake.
+- Negation is handled only by a simple rule: a Situation, Task or Result cue is dropped when not, never, no, nothing, without or n't sits within three words before it in the same clause. Action cues ("I built") are dropped only when a negator follows them ("I did not", "I never", "I built nothing"). Other ways of denying something ("far from", "hardly") still count, and a "no" near a real non-action cue can drop it by mistake.
+- Any lowercase word after "I" counts as the action verb unless it is on a stop-list, so a present-tense or odd phrase such as "I work at" or "I ended up in meetings" can count as an action. Only first-person actions count; an answer written entirely with "we" has no Action.
+- Numbers written as words ("ten minutes") are not recognised as numbers.
+- A short answer can still score well on phrasing alone. Under 40 words the label is capped at Developing and the headline says "phrasing only", but the number itself is not lowered.
 - The score measures phrasing and structure. A short answer that strings the cue phrases together can still look structured, and a good answer in unusual words can look weak. Repeating the same phrases is detected and does not count.
 - Phrases such as "my team" can appear anywhere, so Situation is easier to trigger than Result.
 - Detection ignores order. A Result described first still counts.

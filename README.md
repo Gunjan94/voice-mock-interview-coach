@@ -41,15 +41,15 @@ npm run dev        # http://127.0.0.1:5176
 
 ```bash
 npm run lint         # tsc --noEmit
-npm test             # vitest unit tests (67)
+npm test             # vitest unit tests (123)
 npm run build        # type-check and production build
-npm run test:e2e     # Playwright browser tests (14), builds the app and tests the preview server
+npm run test:e2e     # Playwright browser tests (16), builds the app and tests the preview server
 npm run screenshots  # regenerate docs/images (needs Chromium from Playwright)
 ```
 
 First time only: `npx playwright install chromium`.
 
-The unit tests cover STAR and design detection, filler words, pace and length, scoring and session summaries, the HTML and JSON report, and history storage. The browser tests use the text fallback by default (the Web Speech API is removed from the page) for: starting, pausing and finishing a session, saving and reopening history after a reload, comparing attempts, and downloading the HTML and JSON reports. Further tests stub the Web Speech API to cover the voice path, a denied microphone and the opt-in default, and check the negation, non-English, storage-failure and discard-confirmation behaviour.
+The unit tests cover STAR and design detection, filler words, pace and length, scoring and session summaries, the HTML and JSON report, history storage, and a table of labelled good and bad answers that must keep their detected parts and score band. The browser tests use the text fallback by default (the Web Speech API is removed from the page) for: starting, pausing and finishing a session, saving and reopening history after a reload, comparing attempts, and downloading the HTML and JSON reports. Further tests stub the Web Speech API to cover the voice path, a denied microphone and the opt-in default, and check the negation, non-English, storage-failure and discard-confirmation behaviour. Every browser test fails on a Content Security Policy violation.
 
 ## Privacy
 

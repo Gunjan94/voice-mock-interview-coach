@@ -54,13 +54,21 @@ export function overallScore(b: ScoreBreakdown): number {
   return Math.round(parts.reduce((s, [v, w]) => s + v * w, 0) / totalWeight);
 }
 
-function labelFor(score: number, empty: boolean, nonEnglish: boolean): Summary["label"] {
+/** Under this many words a high score only reflects phrasing, so the label is capped at "Developing". */
+export const SHORT_ANSWER_WORDS = 40;
+
+function labelFor(score: number, empty: boolean, nonEnglish: boolean, short: boolean): Summary["label"] {
   if (empty) return "No answer";
   if (nonEnglish) return "Not scored";
-  if (score >= 85) return "Strong";
-  if (score >= 70) return "Solid";
+  if (score >= 85 && !short) return "Strong";
+  if (score >= 70 && !short) return "Solid";
   if (score >= 50) return "Developing";
   return "Needs work";
+}
+
+/** False for attempts without a score: no answer, or a non-English answer. They must not enter comparisons or trends. */
+export function isScored(attempt: Attempt): boolean {
+  return attempt.summary.label !== "No answer" && attempt.summary.label !== "Not scored";
 }
 
 export function summarizeAnalysis(a: Analysis): Summary {
@@ -68,7 +76,8 @@ export function summarizeAnalysis(a: Analysis): Summary {
   const nonEnglish = a.nonEnglish === true && !empty;
   const breakdown = scoreBreakdown(a);
   const overall = empty || nonEnglish ? 0 : overallScore(breakdown);
-  const label = labelFor(overall, empty, nonEnglish);
+  const short = a.wordCount < SHORT_ANSWER_WORDS;
+  const label = labelFor(overall, empty, nonEnglish, short);
 
   const strengths: string[] = [];
   if (!empty && !nonEnglish) {
@@ -90,7 +99,7 @@ export function summarizeAnalysis(a: Analysis): Summary {
     ? "No answer captured."
     : nonEnglish
       ? "Feedback is English-only for now. Your answer was captured and can be saved."
-      : `${label}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
+      : `${label}${short ? " (phrasing only, answer is short)" : ""}: ${overall}/100. ${a.structure.detectedCount} of ${a.structure.total} structure parts, ${a.fillers.total} filler words, ${a.wordCount} words.`;
 
   return { overall, label, headline, breakdown, strengths };
 }

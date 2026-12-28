@@ -63,7 +63,10 @@ export default function App() {
               type="button"
               className={view === id ? "on" : ""}
               aria-current={view === id ? "page" : undefined}
-              onClick={() => setView(id)}
+              onClick={() => {
+                setView(id);
+                setSaveError(false);
+              }}
             >
               {label}
               {id === "history" && history.length > 0 && <span className="count" data-testid="history-count">{history.length}</span>}

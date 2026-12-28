@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { analyzeAnswer } from "../src/lib/analysis";
 import { QUESTIONS, getQuestion } from "../src/lib/questions";
-import { makeSampleAttempts } from "../src/lib/sample";
+import { SAMPLE_SECOND_TRANSCRIPT, makeSampleAttempts } from "../src/lib/sample";
 import { createAttempt, resolveInputMode } from "../src/lib/session";
-import { compareAttempts, overallScore, scoreFillers, scoreLength, scorePace, summarizeAnalysis } from "../src/lib/summary";
+import { latestAttemptFor, previousAttemptFor } from "../src/lib/storage";
+import { compareAttempts, isScored, overallScore, scoreFillers, scoreLength, scorePace, summarizeAnalysis } from "../src/lib/summary";
 
 const conflict = getQuestion("b-conflict")!;
 
@@ -84,6 +85,56 @@ describe("summarizeAnalysis", () => {
     const run = () =>
       analyzeAnswer({ transcript: "I built a thing. It saved 20% time.", durationSeconds: 30, inputMode: "voice", question: conflict });
     expect(run()).toEqual(run());
+  });
+});
+
+describe("short answers (N4)", () => {
+  const SHORT =
+    "When I was at the beach my goal was sunscreen. I made lemonade. As a result 5 people drank it.";
+  const summary = (text: string) =>
+    summarizeAnalysis(analyzeAnswer({ transcript: text, durationSeconds: 60, inputMode: "text", question: conflict }));
+
+  it("caps the label at Developing and says 'phrasing only' under about 40 words", () => {
+    const s = summary(SHORT);
+    expect(s.overall).toBeGreaterThanOrEqual(70);
+    expect(s.label).toBe("Developing");
+    expect(s.headline).toContain("phrasing only");
+  });
+
+  it("leaves full-length answers alone", () => {
+    const s = summary(SAMPLE_SECOND_TRANSCRIPT);
+    expect(s.label).toMatch(/Solid|Strong/);
+    expect(s.headline).not.toContain("phrasing only");
+  });
+});
+
+describe("attempts that were not scored (N5)", () => {
+  const zh = createAttempt({
+    question: conflict,
+    transcript: "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。",
+    durationSeconds: 30,
+    inputMode: "text",
+    now: new Date("2026-02-01T09:00:00.000Z"),
+    id: "zh",
+  });
+  const en = createAttempt({
+    question: conflict,
+    transcript: SAMPLE_SECOND_TRANSCRIPT,
+    durationSeconds: 70,
+    inputMode: "text",
+    now: new Date("2026-02-02T09:00:00.000Z"),
+    id: "en",
+  });
+
+  it("flags them", () => {
+    expect(zh.summary.label).toBe("Not scored");
+    expect(isScored(zh)).toBe(false);
+    expect(isScored(en)).toBe(true);
+  });
+
+  it("are never the previous attempt used for comparison", () => {
+    expect(previousAttemptFor([en, zh], en)).toBeUndefined();
+    expect(latestAttemptFor([zh], conflict.id)).toBeUndefined();
   });
 });
 

@@ -134,3 +134,19 @@ describe("history storage", () => {
     expect(saveHistory([], null)).toBe(false);
   });
 });
+
+describe("report for an attempt that was not scored (N5)", () => {
+  it("shows no score, breakdown or structure", () => {
+    const attempt = createAttempt({
+      question: getQuestion("b-conflict")!,
+      transcript: "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。",
+      durationSeconds: 30,
+      inputMode: "text",
+    });
+    const html = buildHtmlReport(attempt, { generatedAt: GENERATED });
+    expect(html).toContain("Not scored");
+    expect(html).not.toContain("/100");
+    expect(html).not.toContain("Score breakdown");
+    expect(html).not.toContain("not detected");
+  });
+});

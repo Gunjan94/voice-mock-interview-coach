@@ -7,6 +7,12 @@ const ANSWER =
   "First, I built an automated pipeline and I wrote the rollback scripts, then I trained the team. " +
   "As a result, release time dropped by 60% and we shipped weekly. I learned to measure before changing anything.";
 
+/** The microphone is opt-in. The checkbox sits under a styled slider, so click its label text. */
+async function turnOnMic(page: Page) {
+  await page.getByText("Use microphone (browser speech recognition)").click();
+  await expect(page.getByLabel("Use microphone (browser speech recognition)")).toBeChecked();
+}
+
 /** Make the page behave like a browser without the Web Speech API. */
 async function removeSpeech(page: Page) {
   await page.addInitScript(() => {
@@ -187,7 +193,9 @@ test.describe("voice path with a stubbed Web Speech API", () => {
 
     await page.goto("/");
     await expect(page.getByTestId("support-note")).toContainText("Speech recognition is available");
-    await expect(page.getByLabel("Use microphone (browser speech recognition)")).toBeChecked();
+    const mic = page.getByLabel("Use microphone (browser speech recognition)");
+    await expect(mic).not.toBeChecked();
+    await turnOnMic(page);
 
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page.getByText("Listening via browser speech recognition")).toBeVisible();
@@ -222,9 +230,126 @@ test.describe("voice path with a stubbed Web Speech API", () => {
       Object.defineProperty(window, "SpeechRecognition", { value: undefined, configurable: true });
     });
     await page.goto("/");
+    await turnOnMic(page);
     await page.getByRole("button", { name: "Start session" }).click();
     await expect(page.getByTestId("speech-notice")).toContainText("Microphone permission was denied");
     await page.getByLabel("Your answer (transcript)").fill("I typed this answer instead.");
     await expect(page.getByTestId("word-count")).toHaveText("5");
+  });
+});
+
+test.describe("audit regressions", () => {
+  test("leaving the Practice view stops the recognizer and pauses the timer", async ({ page }) => {
+    await page.addInitScript(() => {
+      const state = { running: false, starts: 0 };
+      (window as unknown as { __rec: typeof state }).__rec = state;
+      class StubRecognition {
+        continuous = false;
+        interimResults = false;
+        lang = "";
+        onresult: ((e: unknown) => void) | null = null;
+        onerror: ((e: unknown) => void) | null = null;
+        onend: (() => void) | null = null;
+        start() {
+          state.running = true;
+          state.starts += 1;
+        }
+        stop() {
+          state.running = false;
+          setTimeout(() => this.onend?.(), 0);
+        }
+        abort() {
+          this.stop();
+        }
+      }
+      Object.defineProperty(window, "SpeechRecognition", { value: StubRecognition, configurable: true });
+      Object.defineProperty(window, "webkitSpeechRecognition", { value: StubRecognition, configurable: true });
+    });
+    const running = () => page.evaluate(() => (window as unknown as { __rec: { running: boolean } }).__rec.running);
+
+    await page.goto("/");
+    await turnOnMic(page);
+    await page.getByRole("button", { name: "Start session" }).click();
+    await expect(page.getByText("Listening via browser speech recognition")).toBeVisible();
+    expect(await running()).toBe(true);
+
+    await page.getByRole("navigation").getByRole("button", { name: /History/ }).click();
+    await expect.poll(running).toBe(false);
+
+    await page.getByRole("navigation").getByRole("button", { name: "Practice" }).click();
+    await expect(page.getByTestId("session-state")).toHaveText("Paused");
+    await expect(page.getByText("Listening via browser speech recognition")).toHaveCount(0);
+  });
+
+  test("the microphone is off by default and the footer says who handles audio", async ({ page }) => {
+    await page.addInitScript(() => {
+      class Stub {
+        start() {}
+        stop() {}
+        abort() {}
+      }
+      Object.defineProperty(window, "SpeechRecognition", { value: Stub, configurable: true });
+    });
+    await page.goto("/");
+    await expect(page.getByLabel("Use microphone (browser speech recognition)")).not.toBeChecked();
+    await expect(page.locator("footer")).toContainText(
+      "Typed answers stay in this browser; if you turn on the mic, your browser's speech service handles the audio",
+    );
+  });
+
+  test("non-Latin answers get an English-only notice, not 'No answer', and can be saved", async ({ page }) => {
+    await removeSpeech(page);
+    await runTextSession(page, "我之前在公司工作时遇到一个严重的问题，我的目标是解决它，我带领团队，结果减少了百分之五十的时间。");
+    await expect(page.getByTestId("headline")).toContainText("Feedback is English-only for now");
+    await expect(page.getByTestId("prompts")).toContainText("English-only");
+    await expect(page.getByTestId("feedback")).not.toContainText("No answer");
+    await page.getByRole("button", { name: "Save to history" }).click();
+    await expect(page.getByRole("button", { name: "Saved to history ✓" })).toBeDisabled();
+  });
+
+  test("a failed storage write is reported instead of 'Saved'", async ({ page }) => {
+    await removeSpeech(page);
+    await page.addInitScript(() => {
+      Storage.prototype.setItem = () => {
+        throw new DOMException("full", "QuotaExceededError");
+      };
+    });
+    await runTextSession(page);
+    await page.getByRole("button", { name: "Save to history" }).click();
+    await expect(page.getByRole("alert")).toContainText(
+      "Could not save (storage full or blocked). Download the JSON instead.",
+    );
+    await expect(page.getByRole("button", { name: "Save to history" })).toBeEnabled();
+    await expect(page.getByTestId("history-count")).toHaveCount(0);
+  });
+
+  test("'Practice again' asks before discarding an unsaved attempt", async ({ page }) => {
+    await removeSpeech(page);
+    await runTextSession(page);
+
+    let message = "";
+    page.once("dialog", (d) => {
+      message = d.message();
+      void d.dismiss();
+    });
+    await page.getByRole("button", { name: "Practice again" }).click();
+    await expect(page.getByTestId("feedback")).toBeVisible();
+    expect(message).toContain("not saved");
+
+    page.once("dialog", (d) => void d.accept());
+    await page.getByRole("button", { name: "Practice again" }).click();
+    await expect(page.getByTestId("session-state")).toHaveText("Ready");
+  });
+
+  test("a negated answer does not look structured in the UI", async ({ page }) => {
+    await removeSpeech(page);
+    await runTextSession(
+      page,
+      "My responsibility was not to fix it. I did not diagnose anything, I never rolled back, and I did not write a runbook. " +
+        "There was no result, nothing improved and we did not reduce anything.",
+    );
+    await expect(page.getByTestId("structure-action")).toContainText("not detected");
+    await expect(page.getByTestId("structure-result")).toContainText("not detected");
+    await expect(page.getByTestId("headline")).not.toContainText("Solid");
   });
 });

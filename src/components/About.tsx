@@ -21,7 +21,7 @@ export function About() {
             <li>No audio is recorded, saved or uploaded by this app.</li>
             <li>The app opens no microphone stream of its own. Only the browser's speech recognition uses the microphone, and only if you turn it on.</li>
             <li>History lives in this browser's local storage. Clear it from the History tab.</li>
-            <li>No AI service, analytics or network calls for your answers.</li>
+            <li>No AI service, analytics or network calls for your answers. The one exception is the browser's own speech service, if you turn the microphone on.</li>
           </ul>
         </div>
 

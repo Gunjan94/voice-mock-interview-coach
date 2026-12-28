@@ -83,6 +83,10 @@ export function Feedback({ attempt, previous, saved, onSave, onClose, closeLabel
           </p>
           <h2 id="feedback-title">Session feedback</h2>
           <p className="prompt-quote">{attempt.questionPrompt}</p>
+          <p className="muted small-text" data-testid="score-scope">
+            The score measures answer structure and phrasing (cue phrases, fillers, length, pace). It does not measure
+            whether the content is correct or good.
+          </p>
         </div>
         <div className="feedback-actions">
           {onSave && (

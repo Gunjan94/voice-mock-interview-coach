@@ -41,7 +41,7 @@ npm run dev        # http://127.0.0.1:5176
 
 ```bash
 npm run lint         # tsc --noEmit
-npm test             # vitest unit tests (123)
+npm test             # vitest unit tests (125)
 npm run build        # type-check and production build
 npm run test:e2e     # Playwright browser tests (16), builds the app and tests the preview server
 npm run screenshots  # regenerate docs/images (needs Chromium from Playwright)

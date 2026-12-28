@@ -6,6 +6,16 @@ const keys = (r: ReturnType<typeof detectStar>) =>
   Object.fromEntries(r.components.map((c) => [c.key, c.detected]));
 
 describe("detectStar", () => {
+  it("reads explicit STAR labels used when practising", () => {
+    const r = detectStar("Situation: outage at 2am. Task: restore service. I rolled back the release and wrote the postmortem. Result: back up in 9 minutes.");
+    expect(keys(r)).toEqual({ situation: true, task: true, action: true, result: true });
+  });
+
+  it("does not treat hyphenated words such as goal-oriented as a label", () => {
+    const r = detectStar("I am a goal-oriented, context-aware person with a strong background-check habit.");
+    expect(keys(r)).toEqual({ situation: false, task: false, action: false, result: false });
+  });
+
   it("detects all four parts in a well-structured answer", () => {
     const text =
       "At my previous company our team had a problem with slow releases. " +

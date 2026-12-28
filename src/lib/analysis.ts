@@ -209,7 +209,7 @@ const STAR_SPECS: ComponentSpec[] = [
         find: rx(/\b(?:at|in) (?:my|a|the) (?:previous|last|current|former|old|first) (?:job|role|company|team|position|project)\b/),
         weight: 1,
       },
-      { find: rx(/\b(?:the )?(?:situation|context|background) (?:was|is)\b/), weight: 1 },
+      { find: rx(/\b(?:the )?(?:situation|context|background) (?:was|is)\b|\b(?:situation|context|background) ?[:\u2013\u2014] ?\w/), weight: 1 },
       {
         find: rx(/\b(?:we|i) (?:had|were having|was having|faced|ran into|hit) (?:a|an) (?:problem|issue|incident|outage|deadline|conflict|disagreement|bug|delay)\b/),
         weight: 1,
@@ -224,7 +224,7 @@ const STAR_SPECS: ComponentSpec[] = [
     key: "task",
     label: "Task",
     cues: [
-      { find: rx(/\bmy (?:task|goal|job|responsibility|objective|role|assignment|mandate) (?:was|were|is)\b/), weight: 1 },
+      { find: rx(/\bmy (?:task|goal|job|responsibility|objective|role|assignment|mandate) (?:was|were|is)\b|\b(?:task|goal|objective) ?[:\u2013\u2014] ?\w/), weight: 1 },
       { find: rx(/\bi (?:was|got|had been|'d been) (?:responsible|tasked|asked|assigned|expected|accountable|given)\b/), weight: 1 },
       { find: rx(/\bi (?:needed|had|have|wanted|was supposed|was required) to\b/), weight: 1 },
       { find: rx(/\bthe (?:goal|objective|challenge|problem|deadline|requirement|ask) (?:was|is)\b/), weight: 1 },
@@ -250,7 +250,7 @@ const STAR_SPECS: ComponentSpec[] = [
     label: "Result",
     cues: [
       {
-        find: rx(/\bas a (?:direct )?result\b|\bthe (?:end )?result (?:was|is)\b|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:allowed|helped)\b/),
+        find: rx(/\bas a (?:direct )?result\b|\bthe (?:end )?result (?:was|is)\b|\bresult ?[:\u2013\u2014] ?\w|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:allowed|helped)\b/),
         weight: 1,
       },
       {

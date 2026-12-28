@@ -57,6 +57,8 @@ interface Cue {
   weight: number;
   /** Maximum number of hits that contribute weight. */
   cap?: number;
+  /** False for cues that already contain the subject, such as "i built": "with no budget i built" is not negated. */
+  lookBack?: boolean;
 }
 
 interface ComponentSpec {
@@ -76,19 +78,34 @@ function rx(re: RegExp): (folded: string) => Hit[] {
   };
 }
 
-/** Past-tense first-person verbs that are not actions (they describe wants, thoughts, lessons). */
+/**
+ * Words after "I" that are not actions: wants, thoughts and feelings, auxiliaries, modals, state verbs,
+ * negators and function words. Any other lowercase word after "I" counts as the action verb, so an
+ * unusual verb is not missed just because it is absent from a list.
+ */
 const NON_ACTION_VERBS = new Set([
   "needed", "wanted", "hoped", "worried", "realized", "realised", "noticed", "learned", "learnt", "felt",
   "thought", "expected", "supposed", "tasked", "assigned", "wished", "feared", "believed", "agreed",
   "enjoyed", "loved", "liked", "excited", "pleased", "embarrassed", "surprised", "concerned",
+  "think", "know", "knew", "believe", "guess", "mean", "feel", "want", "need", "hope", "wish", "like", "love",
+  "hate", "prefer", "understand", "remember", "wonder", "doubt", "suppose", "agree", "enjoy",
+  "am", "was", "were", "be", "been", "have", "has", "had", "having", "do", "does", "can", "could", "will",
+  "would", "shall", "should", "may", "might", "must", "ought",
+  "not", "never", "no", "nothing", "also", "always", "still", "only", "even", "ever", "already", "usually",
+  "often", "sometimes", "rarely", "both", "either", "all", "and", "or", "but", "so", "the", "an", "to", "of",
+  "in", "on", "at", "for", "with", "without", "my", "our", "we", "you", "it", "that", "this", "as", "if",
+  "when", "while", "because", "than", "by", "from", "about", "myself",
 ]);
 
 const IRREGULAR_ACTION_VERBS = new Set([
   "built", "led", "wrote", "ran", "made", "took", "chose", "began", "drove", "held", "met", "sent",
   "taught", "spoke", "found", "brought", "set", "did", "gave", "got", "put", "split", "cut", "shipped",
+  "used", "rebuilt", "rewrote", "dug", "drew", "sold", "spent", "kept", "told", "saw", "fed", "won", "paid",
+  "read", "stood", "bought", "grew",
 ]);
 
-function isActionVerb(verb: string): boolean {
+/** Verbs after the first one in a list ("I built X, wrote Y and cut Z") must look like past-tense verbs. */
+function isListedActionVerb(verb: string): boolean {
   if (NON_ACTION_VERBS.has(verb)) return false;
   return IRREGULAR_ACTION_VERBS.has(verb) || (verb.length > 4 && verb.endsWith("ed"));
 }
@@ -96,15 +113,16 @@ function isActionVerb(verb: string): boolean {
 /** "I built X" plus the verbs that follow in the same sentence: "I diagnosed X, rolled back Y and wrote Z". */
 function firstPersonActions(folded: string): Hit[] {
   const out: Hit[] = [];
-  const re = /\bi (?:(?:also|then|first|quickly|immediately|personally|really|just|finally|next) )*([a-z]+)/g;
+  const re = /\bi(?:, [a-z ]{1,40},)? (?:(?:also|then|first|quickly|immediately|personally|really|just|finally|next|not only|not just) )*([a-z]+(?:'[a-z]+)?)/g;
   for (const m of folded.matchAll(re)) {
-    if (!isActionVerb(m[1])) continue;
+    // Contractions ("didn't", "i'd") and one- or two-letter words are never the verb.
+    if (m[1].length < 3 || m[1].includes("'") || NON_ACTION_VERBS.has(m[1])) continue;
     const index = m.index ?? 0;
     out.push({ text: m[0], index });
     const restStart = index + m[0].length;
     const rest = folded.slice(restStart).split(/[.!?;\n]/, 1)[0];
     for (const l of rest.matchAll(/(?:,|\band\b|\bthen\b) (?:(?:and|then) )*([a-z]+)\b/g)) {
-      if (isActionVerb(l[1])) out.push({ text: l[1], index: restStart + (l.index ?? 0) + l[0].length - l[1].length });
+      if (isListedActionVerb(l[1])) out.push({ text: l[1], index: restStart + (l.index ?? 0) + l[0].length - l[1].length });
     }
   }
   return out;
@@ -112,13 +130,18 @@ function firstPersonActions(folded: string): Hit[] {
 
 const NEGATOR = /^(?:not|never|no|nothing|without|nobody|none)$|n't$/;
 
-/** A cue is negated when a negator sits within three words before it (same clause) or directly after it. */
-function isNegated(folded: string, hit: Hit): boolean {
-  const clause = folded.slice(0, hit.index).split(/[.!?;,\n]/).pop() ?? "";
-  const before = clause.trim().split(/\s+/).slice(-3);
-  if (before.some((t) => NEGATOR.test(t))) return true;
-  const next = folded.slice(hit.index + hit.text.length).match(/^\s+(\S+)/)?.[1];
-  return next !== undefined && /^(?:not|never)$|n't$/.test(next);
+/**
+ * A cue is negated when a negator sits directly after it ("i did not ...", "i never ...") or, unless
+ * `lookBack` is off, within three words before it in the same clause. "not only" is not a negation.
+ */
+function isNegated(folded: string, hit: Hit, lookBack: boolean): boolean {
+  if (lookBack) {
+    const clause = folded.slice(0, hit.index).split(/[.!?;,\n]/).pop() ?? "";
+    const before = clause.trim().split(/\s+/).slice(-3);
+    if (before.some((t) => NEGATOR.test(t))) return true;
+  }
+  const after = folded.slice(hit.index + hit.text.length);
+  return /^\s+(?:not(?! (?:only|just|merely|simply)\b)|never\b|nothing\b|nobody\b|no one\b)|^\s+\S*n't\b/.test(after);
 }
 
 /**
@@ -142,7 +165,7 @@ function evaluateComponent(folded: string, spec: ComponentSpec, distinctness: nu
     const seen = new Set<string>();
     const hits = cue.find(folded).filter((h) => {
       const phrase = h.text.replace(/\s+/g, " ").trim();
-      if (seen.has(phrase) || isNegated(folded, h)) return false;
+      if (seen.has(phrase) || isNegated(folded, h, cue.lookBack !== false)) return false;
       seen.add(phrase);
       return true;
     });
@@ -213,7 +236,7 @@ const STAR_SPECS: ComponentSpec[] = [
     key: "action",
     label: "Action",
     cues: [
-      { find: firstPersonActions, weight: 1, cap: 4 },
+      { find: firstPersonActions, weight: 1, cap: 4, lookBack: false },
       {
         find: rx(/\bwe (?:then )?(?:implemented|built|created|decided|introduced|rolled out|migrated|launched|set up|designed|agreed)\b/),
         weight: 0.5,
@@ -227,7 +250,7 @@ const STAR_SPECS: ComponentSpec[] = [
     label: "Result",
     cues: [
       {
-        find: rx(/\bas a (?:direct )?result\b|\bresulted in\b|\bthe (?:end )?result (?:was|is)\b|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:led|resulted|meant|allowed|helped)\b/),
+        find: rx(/\bas a (?:direct )?result\b|\bthe (?:end )?result (?:was|is)\b|\bas a consequence\b|\bended up\b|\bin the end\b|\bthe outcome\b|\bwhich (?:allowed|helped)\b/),
         weight: 1,
       },
       {
